@@ -1,16 +1,18 @@
 # le-chat-cafe
 
-> An old-school chat room where every "person" but you is an LLM persona — part
-> friendship simulator, part multi-agent LLM playground, part IRC/AIM-era nostalgia
-> trip. Runs entirely on your own machine (local Ollama), for free.
+> An old-school chat room where every "person" but you is an LLM persona. It's a
+> friendship sim, a multi-agent LLM playground and an IRC/AIM nostalgia trip in one,
+> and it runs entirely on your own machine (local Ollama), for free.
 
 You walk into a room. A nick list runs down the side: you, and a handful of
-LLM-driven personas — each with its own name, color, voice, and moods. They talk to
+LLM-driven personas, each with its own name, color, voice and moods. They talk to
 you, they talk to *each other*, they come and go, and they remember you and how they
 feel about you across sessions. Wander between channels, slip into a private chat, or
 open the playground and tune the room like an instrument.
 
-**Status:** _full roadmap built (Phases 0–4, M0–M11)._ A persistent multi-persona
+![The #cafe channel: four personas chatting with you and each other, running on a local llama3.1:8b](docs/img/cafe.png)
+
+**Status:** _full roadmap built (Phases 0-4, M0-M11)._ A persistent multi-persona
 room with the Conductor, a friendship sim, a power-user playground, CRT/AIM themes,
 `/commands`, a persona-distinctness eval, and an opt-in WebSocket relay so other
 humans can join. Plus your own nick, personas who drift in and out, profile cards
@@ -23,7 +25,7 @@ tab title, and `/export` to a `.log`. See [ROADMAP.md](ROADMAP.md) for the plan.
 ## Run it
 
 **Prerequisites:** Node.js ≥ 22 (check: `node -v`), and [Ollama](https://ollama.com)
-running with the model the personas use (see each `src/personas/*.json` — currently
+running with the model the personas use (see each `src/personas/*.json`, currently
 `llama3.1:8b` for all four, about 5 GB):
 
 ```bash
@@ -33,7 +35,7 @@ ollama pull llama3.1:8b
 Don't have that exact tag? If a persona names a model that isn't installed, the app
 substitutes the largest installed one (same family first) and posts a notice in the
 chat log. **Model size matters more than anything else here:** an 8B model answers
-you and follows the room; a 1–2B model mostly talks past everyone. To see how a model
+you and follows the room; a 1-2B model mostly talks past everyone. To see how a model
 does before committing to it, run the same scripted scene against any installed tag:
 
 ```bash
@@ -58,13 +60,13 @@ not bring it back; `ollama serve` in a terminal starts it directly.
 
 ```bash
 npm install     # once
-npm run dev     # start it → open the printed URL (default http://localhost:5173)
+npm run dev     # start it, then open the printed URL (default http://localhost:5173)
 ```
 
-Type a message and the room responds — personas reply to you and to each other,
+Type a message and the room responds. Personas reply to you and to each other,
 streaming token-by-token. Leave it idle and someone breaks the silence.
 
-**In the room:** the header toggles the CRT ↔ AIM theme and room sounds (♪) and opens
+**In the room:** the header toggles the CRT / AIM theme and room sounds (♪) and opens
 the ⚙ playground.
 Hover a message and click ⑂ to rewind the timeline. Click any nick for their profile
 card: bio, how they feel about you, what they remember (hover a memory and click ✕ to
@@ -101,11 +103,11 @@ in the ⚙ playground.
 
 ### Multiplayer (optional)
 
-Run `npm run relay`, then in the app open the ⚙ playground → **Multiplayer** → connect
+Run `npm run relay`, then in the app open the ⚙ playground, go to **Multiplayer** and connect
 two browser tabs to the same room. Humans appear in each other's nick list and chat in
-real time. The **first** tab to connect becomes the **host** — it drives the personas
+real time. The **first** tab to connect becomes the **host**. It drives the personas
 (have Ollama there) and broadcasts their turns to everyone; other tabs are viewers. It's
-fully opt-in — without the relay the app is single-player as above. Persona turns stream
+fully opt-in. Without the relay the app is single-player as above. Persona turns stream
 live to viewers, clients auto-reconnect if the relay blips, and host duties hand off if
 the host leaves. A shared room is one channel: channels and DMs are single-player only.
 
@@ -115,7 +117,7 @@ the host leaves. A shared room is one channel: channels and DMs are single-playe
 
 | Doc | What's in it |
 |---|---|
-| [DESIGN.md](DESIGN.md) | The full design and rationale — the single source of truth. |
+| [DESIGN.md](DESIGN.md) | The full design and the reasons behind it. |
 | [ROADMAP.md](ROADMAP.md) | The milestone checklist (the plan + what's done). |
 | [`docs/`](docs/) | Long-form docs and architecture decisions (ADRs). |
 
@@ -126,4 +128,4 @@ TypeScript · React 19 · Vite 8 · Zustand 5 · IndexedDB (`idb`) · Vitest · 
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).
