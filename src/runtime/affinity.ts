@@ -13,8 +13,10 @@ import type { Persona } from '../core/types';
 export const MAX_DELTA = 0.15;
 export const DECAY_FACTOR = 0.98;
 export const SENTINEL_MARKER = '§aff';
-/** `§` never turns up in casual chat, so any `§` starts machine markup. Small models
- *  drop the "aff" (`§{"user": 0.15}` leaked live), so the bare sign is the backstop. */
+/**
+ * `§` never turns up in casual chat, so any `§` starts machine markup. Small models
+ * drop the "aff" (`§{"user": 0.15}` leaked live), so the bare sign is the backstop.
+ */
 const MARK = '§';
 
 // Global so we can collect/strip every sentinel in the text, not just one. "aff" is
@@ -41,6 +43,9 @@ function collectDeltas(json: string, deltas: Record<string, number>): void {
  * markup must NEVER reach the visible log — so any trailing unterminated sentinel
  * is stripped too (deltas recovered when the JSON is salvageable), and as a last
  * resort everything from a stray marker onward is cut.
+ *
+ * @param text - The raw reply.
+ * @returns The text with every sentinel removed, and the deltas found, by target.
  */
 export function stripAffinity(text: string): { clean: string; deltas: Record<string, number> } {
   const deltas: Record<string, number> = {};
@@ -90,36 +95,75 @@ export function stripAffinity(text: string): { clean: string; deltas: Record<str
   return { clean: clean.trimEnd(), deltas };
 }
 
-/** What to show mid-stream: everything before the first `§`, so a sentinel never
- *  flashes on screen while tokens stream in (streaming can split it across tokens,
- *  and even a flash of machine chars breaks the no-leak rule). A trailing line that
- *  opens a bare `{"…` object is held back too, until finalize decides what it is. */
+/**
+ * What to show mid-stream: everything before the first `§`, so a sentinel never
+ * flashes on screen while tokens stream in (streaming can split it across tokens,
+ * and even a flash of machine chars breaks the no-leak rule). A trailing line that
+ * opens a bare `{"…` object is held back too, until finalize decides what it is.
+ *
+ * @param raw - The reply so far.
+ * @returns The text safe to show.
+ */
 export function visibleText(raw: string): string {
   const i = raw.indexOf(MARK);
   const shown = i >= 0 ? raw.slice(0, i) : raw;
   return shown.replace(/(?:^|\n)\s*(?:aff\s*)?\{"?[^\n]*$/, '').trimEnd();
 }
 
+/**
+ * Clamps an affinity delta to plus or minus `max`.
+ *
+ * @param delta - The delta.
+ * @param max - The largest change allowed; defaults to `MAX_DELTA`.
+ * @returns The clamped delta.
+ */
 export function clampDelta(delta: number, max = MAX_DELTA): number {
   return Math.max(-max, Math.min(max, delta));
 }
 
-/** Apply a (clamped) delta to a current affinity, keeping the result in [-1, 1]. */
+/**
+ * Apply a (clamped) delta to a current affinity, keeping the result in [-1, 1].
+ *
+ * @param current - The affinity now.
+ * @param delta - The change; clamped first.
+ * @returns The new affinity.
+ */
 export function applyDelta(current: number, delta: number): number {
   return Math.max(-1, Math.min(1, current + clampDelta(delta)));
 }
 
+/**
+ * Decays an affinity toward 0, as each session load does.
+ *
+ * @param affinity - The affinity.
+ * @param factor - The factor; defaults to `DECAY_FACTOR`.
+ * @returns The decayed affinity.
+ */
 export function decay(affinity: number, factor = DECAY_FACTOR): number {
   return affinity * factor;
 }
 
-/** Starting affinity before any interaction: warmth-derived toward the user
- *  (warm personas start fond, cold ones start guarded), neutral toward peers. */
+/**
+ * Starting affinity before any interaction: warmth-derived toward the user
+ * (warm personas start fond, cold ones start guarded), neutral toward peers.
+ *
+ * @param persona - The persona; undefined gives 0.
+ * @param to - Whom the feeling is toward: 'user' or a persona id.
+ * @returns The starting affinity.
+ */
 export function baselineAffinity(persona: Persona | undefined, to: string): number {
   if (!persona) return 0;
   return to === 'user' ? persona.temperament.warmth - 0.5 : 0;
 }
 
+/**
+ * How a persona's prompt states its feeling toward someone, in five bands from warm to
+ * hostile.
+ *
+ * @param affinity - The affinity, -1 to 1.
+ * @param name - Whom it is toward.
+ * @returns The sentence.
+ */
 export function affinityPhrase(affinity: number, name: string): string {
   if (affinity >= 0.6) return `You feel warmly and fondly toward ${name}.`;
   if (affinity >= 0.2) return `You feel friendly toward ${name}.`;
@@ -128,7 +172,14 @@ export function affinityPhrase(affinity: number, name: string): string {
   return `You feel cold, even hostile, toward ${name}.`;
 }
 
-/** Resolve a sentinel key to 'user' or a known persona id (by id or name). */
+/**
+ * Resolve a sentinel key to 'user' or a known persona id (by id or name).
+ *
+ * @param key - The sentinel's key.
+ * @param personas - Every persona.
+ * @param userAliases - Other names that mean you.
+ * @returns 'user', a persona id, or null when the key names nobody.
+ */
 export function resolveTarget(
   key: string,
   personas: Persona[],

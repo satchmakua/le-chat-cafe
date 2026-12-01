@@ -7,6 +7,7 @@
 
 import type { ConductorConfig, Message, Persona, Reason, TurnCandidate } from './types';
 
+/** What prompted a tick: a new message, or the room going quiet. */
 export type Trigger = 'message' | 'idle';
 
 /** Base priority by reason — the dominant term in a candidate's score (§4.2). */
@@ -37,6 +38,11 @@ export const DEFAULT_CONDUCTOR_CONFIG: ConductorConfig = {
  * multiplies the gap by idleBackoff up to idleMsMax, so bursts of chatter decay
  * into a lull. A human message resets the streak (the caller's job). ±30% jitter
  * keeps the rhythm from feeling metronomic.
+ *
+ * @param idleStreak - Idle-driven turns since the last human message.
+ * @param config - The Conductor's tuning.
+ * @param rng - The random source, for the jitter.
+ * @returns The delay, in milliseconds.
  */
 export function nextIdleDelay(
   idleStreak: number,
@@ -56,40 +62,73 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** Whole-token regex via lookarounds — unlike \b this also works for tokens that
- *  start/end with a non-word char ("c++", ".net", a name like "*Mira*"). */
+/**
+ * Whole-token regex via lookarounds — unlike \b this also works for tokens that
+ * start/end with a non-word char ("c++", ".net", a name like "*Mira*").
+ *
+ * @param token - The token to match.
+ * @returns A case-insensitive regex.
+ */
 function wholeToken(token: string): RegExp {
   return new RegExp(`(?<!\\w)${escapeRegExp(token)}(?!\\w)`, 'i');
 }
 
 // --- Pure predicates (exported for testing) ---
 
-/** Whole-token, case-insensitive containment — also used to highlight lines that
- *  mention your nick (DESIGN §12.1). */
+/**
+ * Whole-token, case-insensitive containment — also used to highlight lines that
+ * mention your nick (DESIGN §12.1).
+ *
+ * @param text - The text to search.
+ * @param token - The token; a blank one never matches.
+ * @returns Whether the text contains it.
+ */
 export function containsToken(text: string, token: string): boolean {
   return token.trim().length > 0 && wholeToken(token.trim()).test(text);
 }
 
-/** Whole-word, case-insensitive match of the persona's name or any alias. */
+/**
+ * Whole-word, case-insensitive match of the persona's name or any alias.
+ *
+ * @param text - The text to search.
+ * @param persona - The persona.
+ * @returns Whether it names them.
+ */
 export function mentionsPersona(text: string, persona: Persona): boolean {
   const names = [persona.name, ...(persona.aliases ?? [])];
   return names.some((n) => wholeToken(n).test(text));
 }
 
-/** Heuristic: ends with '?' or opens with a wh-/aux question word. */
+/**
+ * Heuristic: ends with '?' or opens with a wh-/aux question word.
+ *
+ * @param text - The line.
+ * @returns Whether it reads as a question.
+ */
 export function isQuestion(text: string): boolean {
   const t = text.trim();
   return t.endsWith('?') || WH_QUESTION.test(t);
 }
 
-/** Any of the persona's interest keywords appears as a whole word. */
+/**
+ * Any of the persona's interest keywords appears as a whole word.
+ *
+ * @param text - The line.
+ * @param persona - The persona.
+ * @returns Whether it touches one of their interests.
+ */
 export function matchesInterest(text: string, persona: Persona): boolean {
   return persona.interests.some((k) => wholeToken(k).test(text));
 }
 
-/** The message a reaction tick should evaluate: the newest finalized, non-system
- *  line. `messages.at(-1)` is wrong when a pending placeholder or a system notice
- *  landed after the reply — mentions inside that reply would be silently lost. */
+/**
+ * The message a reaction tick should evaluate: the newest finalized, non-system
+ * line. `messages.at(-1)` is wrong when a pending placeholder or a system notice
+ * landed after the reply — mentions inside that reply would be silently lost.
+ *
+ * @param messages - The channel's log, oldest first.
+ * @returns The message, or undefined if there is none.
+ */
 export function triggerMessage(messages: Message[]): Message | undefined {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
@@ -98,7 +137,13 @@ export function triggerMessage(messages: Message[]): Message | undefined {
   return undefined;
 }
 
-/** How many messages have been appended since this persona last spoke (∞ if never). */
+/**
+ * How many messages have been appended since this persona last spoke (∞ if never).
+ *
+ * @param messages - The channel's log, oldest first.
+ * @param personaId - The persona.
+ * @returns The count, or `Infinity` if they haven't spoken.
+ */
 export function messagesSinceLastSpoke(messages: Message[], personaId: string): number {
   for (let i = messages.length - 1, n = 0; i >= 0; i--, n++) {
     if (messages[i].author === personaId) return n;
@@ -106,17 +151,36 @@ export function messagesSinceLastSpoke(messages: Message[], personaId: string): 
   return Number.POSITIVE_INFINITY;
 }
 
-/** Cooldown length in turns: talkative → 2, reserved → 6 (§4.4). */
+/**
+ * Cooldown length in turns: talkative → 2, reserved → 6 (§4.4).
+ *
+ * @param persona - The persona.
+ * @returns The cooldown, in turns.
+ */
 export function cooldownTurns(persona: Persona): number {
   return Math.round(2 + (1 - persona.temperament.talkativeness) * 4);
 }
 
-/** `relaxed` drops the cooldown to its floor: only "you were the last to speak". */
+/**
+ * `relaxed` drops the cooldown to its floor: only "you were the last to speak".
+ *
+ * @param messages - The channel's log, oldest first.
+ * @param persona - The persona.
+ * @param relaxed - True to apply only the floor.
+ * @returns Whether they must wait.
+ */
 function onCooldown(messages: Message[], persona: Persona, relaxed = false): boolean {
   return messagesSinceLastSpoke(messages, persona.id) < (relaxed ? 1 : cooldownTurns(persona));
 }
 
-/** Count this persona's messages within the recent window. */
+/**
+ * Count this persona's messages within the recent window.
+ *
+ * @param messages - The channel's log, oldest first.
+ * @param personaId - The persona.
+ * @param window - How many recent messages count; defaults to five.
+ * @returns The count.
+ */
 export function recentAuthorCount(
   messages: Message[],
   personaId: string,
@@ -131,6 +195,10 @@ function monologuing(messages: Message[], personaId: string, config: ConductorCo
 
 // --- Candidate generation + selection ---
 
+/**
+ * Everything the Conductor decides from: the roster, the log, the trigger, who is already
+ * replying, and its tuning.
+ */
 export interface SelectContext {
   personas: Persona[];
   messages: Message[];
@@ -139,12 +207,21 @@ export interface SelectContext {
   config: ConductorConfig;
   /** Injectable for deterministic tests; defaults to Math.random. */
   rng?: () => number;
-  /** Guarantee a human's line an answer (default true). Off in a shared room with
-   *  several humans, who are often talking to each other. */
+  /**
+   * Guarantee a human's line an answer (default true). Off in a shared room with
+   * several humans, who are often talking to each other.
+   */
   answerHumans?: boolean;
 }
 
-/** The single best candidate for one persona, or null if it has no reason to speak. */
+/**
+ * The single best candidate for one persona, or null if it has no reason to speak.
+ *
+ * @param persona - The persona.
+ * @param ctx - The room as the Conductor sees it.
+ * @param rng - The random source, for the score's jitter.
+ * @returns The candidate, or null.
+ */
 export function candidateFor(
   persona: Persona,
   ctx: SelectContext,
@@ -174,7 +251,12 @@ export function candidateFor(
   return { personaId: persona.id, reason, score };
 }
 
-/** Authors that are people at a keyboard: you, or a networked human ("human:2"). */
+/**
+ * Authors that are people at a keyboard: you, or a networked human ("human:2").
+ *
+ * @param author - A message's author.
+ * @returns Whether a person wrote it.
+ */
 export function isHumanAuthor(author: string): boolean {
   return author === 'user' || author.startsWith('human:');
 }
@@ -205,6 +287,11 @@ const REPLY_LOOKBACK = 3;
  * whoever they were just talking with — "what do you mean?" is for the last person
  * who spoke. Otherwise the most talkative persona free to answer. Cooldown and the
  * monologue cap don't apply: those keep personas from ping-ponging with each other.
+ *
+ * @param ctx - The room as the Conductor sees it.
+ * @param rng - The random source.
+ * @returns The candidate, or null when the latest line isn't a human's or is already
+ *   being answered.
  */
 function answerToHuman(ctx: SelectContext, rng: () => number): TurnCandidate | null {
   const latest = triggerMessage(ctx.messages);
@@ -230,6 +317,9 @@ function answerToHuman(ctx: SelectContext, rng: () => number): TurnCandidate | n
  * Decide who speaks this tick (§4.4): generate + score candidates, drop those
  * on cooldown / monologuing / below minScore, sort by score, and return up to
  * the available concurrency slots — exactly one on an idle tick.
+ *
+ * @param ctx - The room as the Conductor sees it.
+ * @returns The speakers, best first; empty when no slot is free or nobody has a reason.
  */
 export function selectSpeakers(ctx: SelectContext): TurnCandidate[] {
   const rng = ctx.rng ?? Math.random;

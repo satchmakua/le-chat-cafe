@@ -7,18 +7,33 @@ import { formatTimestamp } from './format';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** "Sat Nov 15 2026" in local time. */
+/**
+ * "Sat Nov 15 2026" in local time.
+ *
+ * @param ts - The time, in epoch milliseconds.
+ * @returns The date.
+ */
 function dayOf(ts: number): string {
   return new Date(ts).toDateString();
 }
 
-/** `le-chat-cafe-arcade-2026-11-15.log` (a DM is named for the persona). */
+/**
+ * `le-chat-cafe-arcade-2026-11-15.log` (a DM is named for the persona).
+ *
+ * @param channelId - The channel or DM.
+ * @param now - The export time, in epoch milliseconds.
+ * @returns The filename.
+ */
 export function logFilename(channelId: string, now: number): string {
   const slug = channelId.replace(/^dm:/, '').replace(/[^a-z0-9_-]+/gi, '-');
   const d = new Date(now);
   return `le-chat-cafe-${slug}-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.log`;
 }
 
+/**
+ * How to write a log: the channel's label, the personas, how to name other authors, and
+ * the export time.
+ */
 export interface LogOptions {
   /** How the channel is written: "#cafe", "@Mira". */
   label: string;
@@ -34,6 +49,10 @@ export interface LogOptions {
  * `[HH:MM] <Nick> text` per line and `[HH:MM] * event` for room events. UI notices
  * (command output) and unfinished lines are left out, and persona text gets the same
  * backstop cleaning as the log view, so no machine markup is ever written out.
+ *
+ * @param messages - The channel's log, oldest first.
+ * @param opts - The label, the names and the export time.
+ * @returns The log's text.
  */
 export function formatLog(messages: Message[], opts: LogOptions): string {
   const d = new Date(opts.now);

@@ -1,10 +1,14 @@
 import { useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactElement } from 'react';
 import { useRoom } from '../state/store';
 import { dmPersonaId } from '../core/channels';
 import styles from './Composer.module.css';
 
-export function Composer() {
+/**
+ * The input line at the foot of the room; it sends what you type, and its prompt names
+ * who is listening in a DM.
+ */
+export function Composer(): ReactElement {
   const [text, setText] = useState('');
   const sendUserMessage = useRoom((s) => s.sendUserMessage);
   // In a DM, say who's listening; in a channel, the usual prompt.

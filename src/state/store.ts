@@ -1,3 +1,7 @@
+// The room's state (DESIGN §5): one Zustand store that hydrates from and persists to
+// IndexedDB, runs the Conductor's ticks, streams persona turns, and handles commands
+// and the relay. Prompts come from the persona runtime; the store only orchestrates.
+
 import { create } from 'zustand';
 import type { ChatRequest, LLMProvider } from '../llm/provider';
 import { MockProvider } from '../llm/mock';
@@ -75,7 +79,12 @@ const OLLAMA_URL = 'http://localhost:11434';
 /** One-off prompt nudge for a persona arriving (DESIGN §12.2). */
 const GREETING_DIRECTIVE =
   "You just came back into the chat. Say a quick hello to the room in your own way — one short line.";
-/** One-off nudge for a persona who DMs you first (DESIGN §12.4). */
+/**
+ * One-off nudge for a persona who DMs you first (DESIGN §12.4).
+ *
+ * @param you - Your name.
+ * @returns The directive.
+ */
 const dmOpener = (you: string) =>
   `You're sending ${you} a private message while they're off in another channel. ` +
   `Open with one short, friendly line in your own voice — check in, or follow up on ` +
@@ -93,15 +102,22 @@ const KV_JOINED = 'joined';
 const KV_DMS = 'dms';
 const KV_UNREAD = 'unread';
 
-/** `ollama` = real personas; `offline` = Ollama can't be reached, so the room waits
- *  (and says so); `mock` = placeholder lines — tests, and the explicit demo mode. */
+/**
+ * `ollama` = real personas; `offline` = Ollama can't be reached, so the room waits
+ * (and says so); `mock` = placeholder lines — tests, and the explicit demo mode.
+ */
 export type ProviderKind = 'mock' | 'ollama' | 'offline';
 
+/**
+ * One side of an A/B comparison: the persona, its reply so far, and whether it is still
+ * streaming.
+ */
 export interface ABSlot {
   personaId: string;
   text: string;
   pending: boolean;
 }
+/** An A/B comparison in the playground: its two sides, and whether it is running. */
 export interface ABState {
   a: ABSlot | null;
   b: ABSlot | null;
@@ -122,15 +138,27 @@ function nextTs(): number {
   return t;
 }
 
-/** Remove exactly one occurrence — `filter` would clear duplicate reservations. */
+/**
+ * Remove exactly one occurrence — `filter` would clear duplicate reservations.
+ *
+ * @param arr - The array.
+ * @param value - The value to remove.
+ * @returns A new array without its first occurrence.
+ */
 function removeOne(arr: string[], value: string): string[] {
   const i = arr.indexOf(value);
   return i < 0 ? arr : [...arr.slice(0, i), ...arr.slice(i + 1)];
 }
 
-/** After deleting messages (fork/regenerate), the active channel's summarization
- *  cursor may point past the end of its log — note-taking would stall until the log
- *  regrows. */
+/**
+ * After deleting messages (fork/regenerate), the active channel's summarization
+ * cursor may point past the end of its log — note-taking would stall until the log
+ * regrows.
+ *
+ * This pulls it back inside the log.
+ *
+ * @param get - Reads the store's state.
+ */
 function clampSummarizedCount(get: () => RoomState): void {
   const { channel, summarized, messages } = get();
   const current = summarized[channel] ?? 0;
@@ -138,7 +166,12 @@ function clampSummarizedCount(get: () => RoomState): void {
   if (clamped !== current) setCursor(channel, clamped);
 }
 
-/** Move one channel's summarization cursor (and persist the map). */
+/**
+ * Move one channel's summarization cursor (and persist the map).
+ *
+ * @param channelId - The channel.
+ * @param value - The new cursor.
+ */
 function setCursor(channelId: string, value: number): void {
   const summarized = { ...useRoom.getState().summarized, [channelId]: value };
   useRoom.setState({ summarized });
@@ -156,7 +189,13 @@ function welcomeMessage(): Message {
   };
 }
 
-/** The first thing you see in a channel or DM you've never opened before. */
+/**
+ * The first thing you see in a channel or DM you've never opened before.
+ *
+ * @param channelId - The channel or DM.
+ * @param personas - Every persona, to name a DM's.
+ * @returns The intro line.
+ */
 function introText(channelId: string, personas: Persona[]): string {
   const label = channelLabel(channelId, personas);
   if (isDm(channelId)) {
@@ -170,19 +209,37 @@ function derivePersonas(overrides: Record<string, Partial<Persona>>): Persona[] 
   return basePersonas.map((p) => mergePersona(p, overrides[p.id] ?? {}));
 }
 
-/** A presence event: an ordinary system line that also carries the change, so
- *  presence can be derived from the log (DESIGN §12.2). */
+/**
+ * A presence event: an ordinary system line that also carries the change, so
+ * presence can be derived from the log (DESIGN §12.2).
+ *
+ * @param channelId - The channel.
+ * @param text - The line's text.
+ * @param change - Who arrived or left.
+ * @returns The message.
+ */
 function presenceMessage(channelId: string, text: string, change: PresenceChange): Message {
   return { id: uid(), channelId, author: 'system', text, ts: nextTs(), presence: change };
 }
 
-/** A channel's log, wherever it lives: the active view or the stash. */
+/**
+ * A channel's log, wherever it lives: the active view or the stash.
+ *
+ * @param s - The store's state.
+ * @param channelId - The channel.
+ * @returns The channel's log; empty if it has none.
+ */
 function logOf(s: Pick<RoomState, 'channel' | 'messages' | 'logs'>, channelId: string): Message[] {
   return s.channel === channelId ? s.messages : (s.logs[channelId] ?? []);
 }
 
-/** Rewrite one channel's log in place — a reply that finishes after you switched
- *  away must land in its own channel, not the one you're looking at. */
+/**
+ * Rewrite one channel's log in place — a reply that finishes after you switched
+ * away must land in its own channel, not the one you're looking at.
+ *
+ * @param channelId - The channel.
+ * @param fn - Rewrites the log.
+ */
 function updateLog(channelId: string, fn: (log: Message[]) => Message[]): void {
   useRoom.setState((s) =>
     s.channel === channelId
@@ -191,9 +248,15 @@ function updateLog(channelId: string, fn: (log: Message[]) => Message[]): void {
   );
 }
 
-/** How a channel is described in the prompt header (DESIGN §12.4). A topic you set
- *  rides along for as long as it stands; the "topic set" line alone scrolls out of
- *  the window within a few turns, and the room drifts back to whatever it was on. */
+/**
+ * How a channel is described in the prompt header (DESIGN §12.4). A topic you set
+ * rides along for as long as it stands; the "topic set" line alone scrolls out of
+ * the window within a few turns, and the room drifts back to whatever it was on.
+ *
+ * @param channelId - The channel or DM.
+ * @param topics - The /topic overrides, by channel.
+ * @returns The description.
+ */
 function placeOf(channelId: string, topics: Record<string, string>): string {
   if (isDm(channelId)) return 'a private one-on-one chat';
   const def = channelDefs.find((c) => c.id === channelId);
@@ -201,13 +264,23 @@ function placeOf(channelId: string, topics: Record<string, string>): string {
   return def ? `#${def.id} (${def.about}${topic})` : `#${channelId}`;
 }
 
-/** Your display name right now: the connect nick in a shared room, else /nick. */
+/**
+ * Your display name right now: the connect nick in a shared room, else /nick.
+ *
+ * @param s - The store's state.
+ * @returns Your name; empty when unset.
+ */
 export function selfName(s: Pick<RoomState, 'networked' | 'connection' | 'nick'>): string {
   return s.networked ? (s.connection?.name ?? '') : s.nick;
 }
 
-/** How prompts name the humans present (DESIGN §12.1): your nick in single-player,
- *  every connected human in a shared room. */
+/**
+ * How prompts name the humans present (DESIGN §12.1): your nick in single-player,
+ * every connected human in a shared room.
+ *
+ * @param s - The store's state.
+ * @returns Display names by author id, and the humans' names.
+ */
 function promptPeople(s: RoomState): { names: Record<string, string>; humans: string[] } {
   const names = { ...s.participantNames };
   if (s.nick) names.user = s.nick;
@@ -217,8 +290,14 @@ function promptPeople(s: RoomState): { names: Record<string, string>; humans: st
   return { names, humans };
 }
 
-/** Every label a reply could fake a turn under: persona names + aliases, and the
- *  humans' display names (see `cutAtNextSpeaker`). */
+/**
+ * Every label a reply could fake a turn under: persona names + aliases, and the
+ * humans' display names (see `cutAtNextSpeaker`).
+ *
+ * @param personas - Every persona.
+ * @param people - The humans' display names, from `promptPeople`.
+ * @returns The labels.
+ */
 function speakerLabels(personas: Persona[], people: { names: Record<string, string>; humans: string[] }): string[] {
   return [
     ...personas.flatMap((p) => [p.name, ...(p.aliases ?? [])]),
@@ -251,8 +330,10 @@ interface RoomState {
   closeWindow: (id: string) => void;
   provider: LLMProvider;
   providerKind: ProviderKind;
-  /** True once the startup probe has answered — until then nobody knows whether the
-   *  personas are there, so the UI holds off saying either way. */
+  /**
+   * True once the startup probe has answered — until then nobody knows whether the
+   * personas are there, so the UI holds off saying either way.
+   */
   ready: boolean;
   /** Model tags installed on the local Ollama ([] = unknown / mock). */
   availableModels: string[];
@@ -283,8 +364,10 @@ interface RoomState {
   isHost: boolean;
   /** This client's participant id when networked ('' otherwise). */
   myId: string;
-  /** Every id the relay has ever assigned this client (reconnects mint new ids) —
-   *  needed so the user's pre-reconnect lines still render as "you". */
+  /**
+   * Every id the relay has ever assigned this client (reconnects mint new ids) —
+   * needed so the user's pre-reconnect lines still render as "you".
+   */
   myIds: string[];
   /** Participants reported by the relay (humans), when networked. */
   remoteParticipants: Participant[];
@@ -301,12 +384,16 @@ interface RoomState {
   connect: (url: string, room: string, name: string) => Promise<void>;
   disconnect: () => void;
   sendUserMessage: (text: string) => void;
-  /** Append a `* … *` system line. A `notice` (the default: command output, errors,
-   *  local ephemera) is shown to you only; an `event` (/me, /topic, a nick change) is
-   *  part of the room and reaches the personas' prompts. */
+  /**
+   * Append a `* … *` system line. A `notice` (the default: command output, errors,
+   * local ephemera) is shown to you only; an `event` (/me, /topic, a nick change) is
+   * part of the room and reaches the personas' prompts.
+   */
   postSystem: (text: string, kind?: 'notice' | 'event') => void;
-  /** Post a *shared* room event (a presence line): persisted in single-player; in a
-   *  shared room the host broadcasts it and every client derives the same state. */
+  /**
+   * Post a *shared* room event (a presence line): persisted in single-player; in a
+   * shared room the host broadcasts it and every client derives the same state.
+   */
   postEvent: (msg: Message) => void;
   /** Maybe send one persona away or bring one back (DESIGN §12.2). */
   presenceTick: () => void;
@@ -357,6 +444,7 @@ const pendingGreetings = new Set<string>();
 // at least `dmGapMs` into a visit, never the moment you open the app.
 let lastPersonaDm = Date.now();
 
+/** The room's store: its state, and every action the UI and the timers call. */
 export const useRoom = create<RoomState>((set, get) => ({
   personas: basePersonas,
   messages: [welcomeMessage()],
@@ -575,7 +663,11 @@ export const useRoom = create<RoomState>((set, get) => ({
       bumpAffinity: (from: string, delta: number, to = 'user') =>
         get().applyAffinityDeltas(from, { [to]: delta }),
       presenceTick: () => get().presenceTick(),
-      /** Skip the wait and the dice: a persona who likes you DMs you now, if any can. */
+      /**
+       * Skip the wait and the dice: a persona who likes you DMs you now, if any can.
+       *
+       * @returns Who wrote, or null when nobody could.
+       */
       dmNow: () => {
         lastPersonaDm = 0;
         return get().maybePersonaDm(() => 0);
@@ -1536,8 +1628,12 @@ export const useRoom = create<RoomState>((set, get) => ({
   },
 }));
 
-/** Ask the local Ollama what's installed. Null when it can't be reached: not
- *  running, or refusing this page's origin — a browser can't tell the two apart. */
+/**
+ * Ask the local Ollama what's installed. Null when it can't be reached: not
+ * running, or refusing this page's origin — a browser can't tell the two apart.
+ *
+ * @returns The installed model tags, or null.
+ */
 async function probeOllama(): Promise<string[] | null> {
   try {
     const res = await fetch(`${OLLAMA_URL}/api/tags`, { method: 'GET' });
@@ -1554,8 +1650,10 @@ async function probeOllama(): Promise<string[] | null> {
 const PROBE_MS = 8_000;
 let probeTimer: ReturnType<typeof setInterval> | null = null;
 
-/** While the room isn't on real models, keep checking: starting Ollama should bring
- *  the personas back without a reload. */
+/**
+ * While the room isn't on real models, keep checking: starting Ollama should bring
+ * the personas back without a reload.
+ */
 function watchForOllama(): void {
   if (probeTimer) return;
   probeTimer = setInterval(() => void useRoom.getState().reconnect(), PROBE_MS);
@@ -1566,9 +1664,13 @@ function stopWatchingForOllama(): void {
   probeTimer = null;
 }
 
-/** A persona turn produced nothing at all. If Ollama has gone away, the room goes
- *  offline and waits for it; if it's still up, the model itself failed — say why,
- *  once, as a notice rather than in a persona's mouth. */
+/**
+ * A persona turn produced nothing at all. If Ollama has gone away, the room goes
+ * offline and waits for it; if it's still up, the model itself failed — say why,
+ * once, as a notice rather than in a persona's mouth.
+ *
+ * @param note - What went wrong, for the notice.
+ */
 async function providerFailed(note: string): Promise<void> {
   if (useRoom.getState().providerKind !== 'ollama') return;
   if ((await probeOllama()) === null) {
@@ -1596,9 +1698,13 @@ function clearPresence(): void {
   }
 }
 
-/** Arm the comings-and-goings timer (DESIGN §12.2). Only whoever drives the
- *  personas runs it; `first` shortens the opening delay so a visit gets an early
- *  arrival or departure instead of a static room. */
+/**
+ * Arm the comings-and-goings timer (DESIGN §12.2). Only whoever drives the
+ * personas runs it; `first` shortens the opening delay so a visit gets an early
+ * arrival or departure instead of a static room.
+ *
+ * @param first - True for the first arming after start-up.
+ */
 function schedulePresence(first = false): void {
   clearPresence();
   const { config, networked, isHost } = useRoom.getState();

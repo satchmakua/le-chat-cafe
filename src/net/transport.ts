@@ -5,6 +5,10 @@
 
 import type { ClientMsg, ServerMsg } from './protocol';
 
+/**
+ * Where and how to join a shared room: the relay's URL, the room, your name, and whether
+ * this client can drive personas.
+ */
 export interface ConnectOpts {
   url: string;
   room: string;
@@ -12,14 +16,20 @@ export interface ConnectOpts {
   canHost: boolean;
 }
 
+/** The port the store sends and receives room messages through (DESIGN §11). */
 export interface Transport {
   connect(opts: ConnectOpts): Promise<void>;
-  /** Returns false when the frame was dropped (socket not open) — callers should
-   *  surface that rather than let a message vanish silently. */
+  /**
+   * Returns false when the frame was dropped (socket not open) — callers should
+   * surface that rather than let a message vanish silently.
+   */
   send(msg: ClientMsg): boolean;
   onMessage(cb: (m: ServerMsg) => void): void;
-  /** Fired once when the connection is terminally gone (user close excluded):
-   *  reconnect attempts exhausted, or closed before ever being welcomed. */
+  /**
+   * Fired once when the connection is gone for good: every reconnect attempt failed.
+   * A close you asked for doesn't count, and a first connection that fails rejects
+   * `connect` instead.
+   */
   onClose(cb: () => void): void;
   isHost(): boolean;
   close(): void;
@@ -27,20 +37,39 @@ export interface Transport {
 
 /** Single-player: does nothing. Lets the store stay transport-agnostic. */
 export class LocalTransport implements Transport {
+  /** Does nothing; there is nothing to connect to. */
   async connect(): Promise<void> {}
+  /**
+   * Accepts the frame and drops it: there is no one to send it to.
+   *
+   * @returns True.
+   */
   send(): boolean {
     return true;
   }
+  /** Ignores the callback; nothing ever arrives. */
   onMessage(): void {}
+  /** Ignores the callback; a single-player room never closes. */
   onClose(): void {}
+  /**
+   * Always true: a single-player room is its own host.
+   *
+   * @returns True.
+   */
   isHost(): boolean {
     return true;
   }
+  /** Does nothing. */
   close(): void {}
 }
 
 const MAX_RECONNECTS = 5;
 
+/**
+ * Talks to the relay over a WebSocket: joins a room, sends and receives frames, and
+ * reconnects (up to five times, with linear backoff) after losing a connection it was
+ * welcomed on.
+ */
 export class WSTransport implements Transport {
   private ws: WebSocket | null = null;
   private cb: ((m: ServerMsg) => void) | null = null;
@@ -50,18 +79,31 @@ export class WSTransport implements Transport {
   private hostId = '';
   private userClosed = false;
   private attempts = 0;
-  /** Reconnects are only attempted after a first successful welcome — a socket
-   *  that never connected must not keep retrying behind the caller's back. */
+  /**
+   * Reconnects are only attempted after a first successful welcome — a socket
+   * that never connected must not keep retrying behind the caller's back.
+   */
   private hadWelcome = false;
   private terminalFired = false;
 
+  /**
+   * Connects to the relay and joins the room.
+   *
+   * @param opts - The relay, the room and your name.
+   * @returns A promise that resolves on the relay's welcome, and rejects if the first
+   *   connection fails.
+   */
   connect(opts: ConnectOpts): Promise<void> {
     this.opts = opts;
     this.userClosed = false;
     return this.open(true);
   }
 
-  /** Open a socket + wire listeners. `initial` rejects on failure; reconnects don't. */
+  /**
+   * Open a socket + wire listeners. `initial` rejects on failure; reconnects don't.
+   *
+   * @param initial - True for the first connection, which rejects on failure.
+   */
   private open(initial: boolean): Promise<void> {
     return new Promise((resolve, reject) => {
       const opts = this.opts;
@@ -129,6 +171,12 @@ export class WSTransport implements Transport {
     this.closeCb?.();
   }
 
+  /**
+   * Sends a frame to the relay.
+   *
+   * @param msg - The frame.
+   * @returns False when the socket isn't open and the frame was dropped.
+   */
   send(msg: ClientMsg): boolean {
     if (this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg));
@@ -137,18 +185,35 @@ export class WSTransport implements Transport {
     return false;
   }
 
+  /**
+   * Sets the callback for every frame the relay sends.
+   *
+   * @param cb - The callback.
+   */
   onMessage(cb: (m: ServerMsg) => void): void {
     this.cb = cb;
   }
 
+  /**
+   * Sets the callback for when the connection is gone for good, after every
+   * reconnect attempt has failed.
+   *
+   * @param cb - The callback.
+   */
   onClose(cb: () => void): void {
     this.closeCb = cb;
   }
 
+  /**
+   * Whether this client is the room's host, the one that drives the personas.
+   *
+   * @returns Whether it is.
+   */
   isHost(): boolean {
     return this.you !== '' && this.you === this.hostId;
   }
 
+  /** Closes the connection for good; no reconnect follows. */
   close(): void {
     this.userClosed = true;
     this.ws?.close();

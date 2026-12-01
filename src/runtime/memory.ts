@@ -17,12 +17,26 @@ export const SUMMARY_TRIGGER = 30;
 /** Cap on stored notes per persona (oldest dropped first). */
 export const MAX_NOTES = 12;
 
-/** The slice eligible for summarization: everything older than the window. */
+/**
+ * The slice eligible for summarization: everything older than the window.
+ *
+ * @param messages - The log, oldest first.
+ * @param keep - How many recent messages stay verbatim; defaults to `KEEP_VERBATIM`.
+ * @returns The older messages.
+ */
 export function olderThanWindow(messages: Message[], keep = KEEP_VERBATIM): Message[] {
   return messages.slice(0, Math.max(0, messages.length - keep));
 }
 
-/** True when enough new history has aged out of the window to be worth digesting. */
+/**
+ * True when enough new history has aged out of the window to be worth digesting.
+ *
+ * @param messageCount - The log's length.
+ * @param summarizedCount - How many messages are already digested.
+ * @param keep - How many recent messages stay verbatim.
+ * @param trigger - How many undigested messages warrant a pass.
+ * @returns Whether to summarize.
+ */
 export function shouldSummarize(
   messageCount: number,
   summarizedCount: number,
@@ -33,7 +47,13 @@ export function shouldSummarize(
   return summarizable - summarizedCount >= trigger;
 }
 
-/** Turn a model's bullet-ish output into clean note strings. */
+/**
+ * Turn a model's bullet-ish output into clean note strings.
+ *
+ * @param raw - The model's output.
+ * @param max - The most notes to keep; defaults to 3.
+ * @returns The notes.
+ */
 export function parseNotes(raw: string, max = 3): string[] {
   return raw
     .split('\n')
@@ -42,7 +62,14 @@ export function parseNotes(raw: string, max = 3): string[] {
     .slice(0, max);
 }
 
-/** Merge new notes onto existing ones, keeping the most recent MAX_NOTES. */
+/**
+ * Merge new notes onto existing ones, keeping the most recent MAX_NOTES.
+ *
+ * @param existing - The stored notes.
+ * @param incoming - The new notes.
+ * @param max - The most to keep; defaults to `MAX_NOTES`.
+ * @returns The merged notes, oldest first.
+ */
 export function mergeNotes(existing: string[], incoming: string[], max = MAX_NOTES): string[] {
   return [...existing, ...incoming].slice(-max);
 }
@@ -52,6 +79,11 @@ export function mergeNotes(existing: string[], incoming: string[], max = MAX_NOT
  * "facts about the people and topics", and models dutifully wrote the persona's own
  * deeds in third person ("Mira has recently returned from a countryside trip") with
  * nothing about you at all.
+ *
+ * @param persona - The persona whose memory it is.
+ * @param transcript - The transcript to digest.
+ * @param you - Your name in the transcript; defaults to "the user".
+ * @returns The prompt.
  */
 export function buildSummaryPrompt(persona: Persona, transcript: string, you = 'the user'): string {
   return (
@@ -65,7 +97,13 @@ export function buildSummaryPrompt(persona: Persona, transcript: string, you = '
   );
 }
 
-/** Drop notes about the persona itself (or written as "I…") — its memory is of others. */
+/**
+ * Drop notes about the persona itself (or written as "I…") — its memory is of others.
+ *
+ * @param notes - The notes.
+ * @param persona - The persona.
+ * @returns The notes about others.
+ */
 export function keepNotesAboutOthers(notes: string[], persona: Persona): string[] {
   const self = new Set([persona.name, ...(persona.aliases ?? [])].map((n) => n.toLowerCase()));
   return notes.filter((n) => {
@@ -74,6 +112,17 @@ export function keepNotesAboutOthers(notes: string[], persona: Persona): string[
   });
 }
 
+/**
+ * Distills a transcript into notes for a persona's long-term memory, through the
+ * provider's one-shot call.
+ *
+ * @param provider - The LLM provider.
+ * @param persona - The persona.
+ * @param transcript - The transcript to digest.
+ * @param model - The model tag to run; defaults to the persona's.
+ * @param you - Your name in the transcript; defaults to "the user".
+ * @returns Up to three notes about the other people in it.
+ */
 export async function summarizeForPersona(
   provider: LLMProvider,
   persona: Persona,

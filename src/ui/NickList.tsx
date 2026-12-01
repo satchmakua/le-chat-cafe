@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactElement } from 'react';
 import { selfName, useRoom } from '../state/store';
 import { baselineAffinity } from '../runtime/affinity';
 import { onlineSet } from '../core/presence';
@@ -11,7 +11,11 @@ function affColor(a: number): string {
   return '#d9695a'; // cool
 }
 
-export function NickList() {
+/**
+ * The right pane: who is in the channel, who is away or typing, and how each persona
+ * feels about you.
+ */
+export function NickList(): ReactElement {
   const personas = useRoom((s) => s.personas);
   const generating = useRoom((s) => s.generating);
   const relationships = useRoom((s) => s.relationships);

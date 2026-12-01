@@ -1,8 +1,18 @@
-import { useState } from 'react';
+import { useState, type ReactElement } from 'react';
 import { useRoom } from '../state/store';
 import styles from './Playground.module.css';
 
-export function Playground({ onClose }: { onClose: () => void }) {
+/** Props for {@link Playground}. */
+export interface PlaygroundProps {
+  /** Closes the playground. */
+  onClose: () => void;
+}
+
+/**
+ * The persona playground (DESIGN §6.7): edit personas and the Conductor's tuning, and
+ * compare two personas on one prompt.
+ */
+export function Playground({ onClose }: PlaygroundProps): ReactElement | null {
   const personas = useRoom((s) => s.personas);
   const config = useRoom((s) => s.config);
   const ab = useRoom((s) => s.ab);

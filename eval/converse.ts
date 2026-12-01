@@ -41,8 +41,10 @@ const personas: Persona[] = readdirSync(dir)
   .map((f) => JSON.parse(readFileSync(path.join(dir, f), 'utf8')) as Persona);
 const byId = (id: string) => personas.find((p) => p.id === id)!;
 
-/** The scene: `say` is you typing; `turn` is one persona's turn (as the Conductor
- *  would pick it — a mention answers, an idle turn reacts to the room). */
+/**
+ * The scene: `say` is you typing; `turn` is one persona's turn (as the Conductor
+ * would pick it — a mention answers, an idle turn reacts to the room).
+ */
 type Step = { say: string } | { turn: string; answering?: boolean };
 const SCENE: Step[] = [
   { say: 'Hi everyone' },

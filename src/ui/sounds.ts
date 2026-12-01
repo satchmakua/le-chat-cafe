@@ -6,8 +6,12 @@ import type { Cue } from '../util/cues';
 
 let ctx: AudioContext | null = null;
 
-/** The shared context, created on first use. Browsers start it suspended until the
- *  page has had a click or keypress; resuming on every cue picks that up. */
+/**
+ * The shared context, created on first use. Browsers start it suspended until the
+ * page has had a click or keypress; resuming on every cue picks that up.
+ *
+ * @returns The context, or null where Web Audio isn't available.
+ */
 function audio(): AudioContext | null {
   if (typeof window === 'undefined' || typeof window.AudioContext !== 'function') return null;
   ctx ??= new AudioContext();
@@ -58,6 +62,11 @@ const CUES: Record<Cue, Tone[]> = {
   ],
 };
 
+/**
+ * Plays a cue's tones; does nothing where Web Audio isn't available.
+ *
+ * @param cue - The cue.
+ */
 export function playCue(cue: Cue): void {
   const ac = audio();
   if (!ac) return;
