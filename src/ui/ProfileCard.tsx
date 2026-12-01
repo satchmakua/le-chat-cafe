@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, type ReactElement } from 'react';
 import { useRoom } from '../state/store';
 import { onlineSet } from '../core/presence';
 import { dmId, isDm, membersOf } from '../core/channels';
@@ -28,7 +28,7 @@ function Meter({ value }: { value: number }) {
 }
 
 /** The `/whois` card (DESIGN §12.3): a read-out of state the sim already keeps. */
-export function ProfileCard() {
+export function ProfileCard(): ReactElement | null {
   const profileId = useRoom((s) => s.profileId);
   const close = useRoom((s) => s.closeProfile);
   const personas = useRoom((s) => s.personas);

@@ -50,45 +50,91 @@ function db(): Promise<IDBPDatabase<CafeDB>> {
 
 // --- messages ---
 
-/** All messages, oldest-first (ordered by the `by-ts` index). */
+/**
+ * All messages, oldest-first (ordered by the `by-ts` index).
+ *
+ * @returns The messages.
+ */
 export async function loadMessages(): Promise<Message[]> {
   return (await db()).getAllFromIndex('messages', 'by-ts');
 }
 
+/**
+ * Saves a message, replacing any with the same id.
+ *
+ * @param message - The message.
+ */
 export async function saveMessage(message: Message): Promise<void> {
   await (await db()).put('messages', message);
 }
 
+/**
+ * Deletes a message.
+ *
+ * @param id - The message's id.
+ */
 export async function deleteMessage(id: string): Promise<void> {
   await (await db()).delete('messages', id);
 }
 
 // --- per-persona long-term memory ---
 
+/**
+ * Loads every persona's long-term memory.
+ *
+ * @returns The memories.
+ */
 export async function loadMemory(): Promise<PersonaMemory[]> {
   return (await db()).getAll('memory');
 }
 
+/**
+ * Saves a persona's long-term memory, replacing what was stored.
+ *
+ * @param memory - The memory.
+ */
 export async function saveMemory(memory: PersonaMemory): Promise<void> {
   await (await db()).put('memory', memory);
 }
 
 // --- relationships (affinity) ---
 
+/**
+ * Loads every relationship.
+ *
+ * @returns The relationships.
+ */
 export async function loadRelationships(): Promise<Relationship[]> {
   return (await db()).getAll('relationships');
 }
 
+/**
+ * Saves a relationship, replacing the one for the same pair.
+ *
+ * @param rel - The relationship.
+ */
 export async function saveRelationship(rel: Relationship): Promise<void> {
   await (await db()).put('relationships', rel);
 }
 
 // --- key/value cursors ---
 
+/**
+ * Reads a value from the key/value store.
+ *
+ * @param key - The key.
+ * @returns The value, or undefined if none is stored.
+ */
 export async function getKV<T>(key: string): Promise<T | undefined> {
   return (await db()).get('kv', key) as Promise<T | undefined>;
 }
 
+/**
+ * Writes a value to the key/value store.
+ *
+ * @param key - The key.
+ * @param value - The value.
+ */
 export async function setKV(key: string, value: unknown): Promise<void> {
   await (await db()).put('kv', value, key);
 }

@@ -1,6 +1,7 @@
 // Canonical data models (DESIGN §6, §12). Kept in one place so the Room, Conductor,
 // runtime, and UI share one vocabulary — the whole shape is readable here.
 
+/** A persona: a character in the room, defined by one JSON file in `src/personas/`. */
 export interface Persona {
   id: string;
   name: string; // nick shown in the room
@@ -28,6 +29,7 @@ export interface PresenceChange {
   state: 'join' | 'leave';
 }
 
+/** One line in a channel's log: a persona's, a human's, or a system line. */
 export interface Message {
   id: string;
   channelId: string;
@@ -37,19 +39,27 @@ export interface Message {
   replyTo?: string; // for forks / threading
   pending?: boolean; // true while tokens are still streaming in
   presence?: PresenceChange; // set on presence events (system lines); §12.2
-  /** A UI notice (command output, errors, the welcome) — shown to you, never to the
-   *  personas. System lines without it are room events and do reach prompts. */
+  /**
+   * A UI notice (command output, errors, the welcome) — shown to you, never to the
+   * personas. System lines without it are room events and do reach prompts.
+   */
   notice?: boolean;
 }
 
-/** A public channel (DESIGN §12.4) — data in src/channels/*.json. Members aren't
- *  listed here: personas say where they hang out (`Persona.channels`). */
+/**
+ * A public channel (DESIGN §12.4) — data in src/channels/*.json. Members aren't
+ * listed here: personas say where they hang out (`Persona.channels`).
+ */
 export interface Channel {
   id: string; // shown as #id
   topic: string; // default topic (/topic overrides it per browser)
   about: string; // what the room is for — goes into the prompt header
 }
 
+/**
+ * How one persona feels about another, or about you: an affinity from -1 to 1, with
+ * notes.
+ */
 export interface Relationship {
   from: string; // personaId
   to: string; // personaId | "user"
@@ -57,6 +67,10 @@ export interface Relationship {
   notes: string[];
 }
 
+/**
+ * A persona's long-term memory: the notes distilled from older history, and when it was
+ * last summarized.
+ */
 export interface PersonaMemory {
   personaId: string;
   notes: string[]; // distilled long-term bullets
@@ -65,14 +79,23 @@ export interface PersonaMemory {
 
 // --- Conductor (DESIGN §4); formalized in M1 ---
 
+/**
+ * Why a persona speaks (DESIGN §4.2): named, asked about an interest, answering a human,
+ * an interest surfacing, or the room going quiet.
+ */
 export type Reason = 'mention' | 'question' | 'reply' | 'event' | 'idle';
 
+/** A persona the Conductor could pick this tick, with the reason and its score. */
 export interface TurnCandidate {
   personaId: string;
   reason: Reason;
   score: number;
 }
 
+/**
+ * The Conductor's tuning (DESIGN §4): idle pacing, concurrency, scoring, and the presence
+ * and DM timers.
+ */
 export interface ConductorConfig {
   /** Idle pacing is bursty: gaps start at min and back off toward max (§4.1). */
   idleMsMin: number; // 4000 — gap between turns while the room is "hot"

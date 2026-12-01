@@ -14,24 +14,36 @@ import { stripNamePrefix } from './repetition';
 /** How many recent messages to include verbatim (working-memory window, §6.3). */
 export const PROMPT_WINDOW = 16;
 
+/**
+ * How to build one persona's prompt: the window, memory notes, feelings, names, the
+ * roster, a one-off nudge, and the place.
+ */
 export interface PromptOptions {
   window?: number;
   notes?: string[];
   /** This persona's affinity toward each target ('user' | personaId), in [-1, 1]. */
   affinities?: Record<string, number>;
-  /** id → display name for non-persona authors (networked humans like "human:2",
-   *  and `user` → your nick), so prompts never show raw ids the model would parrot. */
+  /**
+   * id → display name for non-persona authors (networked humans like "human:2",
+   * and `user` → your nick), so prompts never show raw ids the model would parrot.
+   */
   names?: Record<string, string>;
-  /** Display names of the humans in the room, for the roster line. Defaults to your
-   *  nick (or "the user" when none is set). */
+  /**
+   * Display names of the humans in the room, for the roster line. Defaults to your
+   * nick (or "the user" when none is set).
+   */
   humans?: string[];
-  /** Persona ids actually present — the roster leaves out anyone away. Omitted =
-   *  everyone. */
+  /**
+   * Persona ids actually present — the roster leaves out anyone away. Omitted =
+   * everyone.
+   */
   present?: string[];
   /** A one-off nudge for this turn only (an arrival greeting, say). */
   directive?: string;
-  /** Where this chat happens, for the header — "#arcade (the games corner…)" or
-   *  "a private chat". Defaults to "a live group chat". */
+  /**
+   * Where this chat happens, for the header — "#arcade (the games corner…)" or
+   * "a private chat". Defaults to "a live group chat".
+   */
   place?: string;
 }
 
@@ -40,6 +52,10 @@ export interface PromptOptions {
  * self-name label removed. New turns are cleaned before they're saved; this is the
  * backstop for lines stored before a rule existed (DESIGN §9), applied wherever
  * stored text is shown or fed back to a model.
+ *
+ * @param text - The stored line.
+ * @param name - The persona's name.
+ * @returns The clean line.
  */
 export function cleanPersonaLine(text: string, name: string): string {
   return stripNamePrefix(stripAffinity(text).clean, name);
@@ -50,6 +66,10 @@ export function cleanPersonaLine(text: string, name: string): string {
  * by name, or to the room with nobody else answering (DESIGN §4.4). Without it a
  * model treats the line as one more message in the scroll and carries on with
  * whatever the room was on: "Hey Caius" got a reply about someone else's pizza.
+ *
+ * @param said - What the person said.
+ * @param who - Their display name; "them" when not given.
+ * @returns The directive.
  */
 export function answerDirective(said: string, who?: string): string {
   const them = who || 'them';
@@ -72,6 +92,12 @@ function displayName(author: string, personas: Persona[], names: Record<string, 
  * (command output never reaches the personas). Room events — arrivals, departures,
  * `/me`, topic changes — are written as bracketed narration rather than as a
  * "system:" speaker, which small models would otherwise imitate.
+ *
+ * @param messages - The log, oldest first.
+ * @param personas - Every persona, to name their lines.
+ * @param window - How many recent lines to keep; all by default.
+ * @param names - Display names for non-persona authors, by id.
+ * @returns The transcript.
  */
 export function formatTranscript(
   messages: Message[],
@@ -96,6 +122,16 @@ export function formatTranscript(
     .join('\n');
 }
 
+/**
+ * Builds a persona's prompt for a turn: a system turn with who they are and how to reply,
+ * then the transcript as one user turn.
+ *
+ * @param persona - The persona speaking.
+ * @param history - The channel's log, oldest first.
+ * @param personas - Every persona.
+ * @param opts - The window, notes, feelings and the rest; see {@link PromptOptions}.
+ * @returns The chat turns.
+ */
 export function buildPrompt(
   persona: Persona,
   history: Message[],
@@ -105,8 +141,10 @@ export function buildPrompt(
   return assemblePrompt(buildPromptParts(persona, history, personas, opts));
 }
 
-/** The prompt as named parts, so the turn guards can check a reply against exactly
- *  the injected text it must never recite (see `recitationSource`). */
+/**
+ * The prompt as named parts, so the turn guards can check a reply against exactly
+ * the injected text it must never recite (see `recitationSource`).
+ */
 export interface PromptParts {
   header: string; // who you are + who's in the room
   character: string; // the persona's private character notes (with their framing)
@@ -117,6 +155,15 @@ export interface PromptParts {
   user: string; // transcript + "Respond as X:"
 }
 
+/**
+ * Builds a persona's prompt as named parts, for `assemblePrompt` and the turn guards.
+ *
+ * @param persona - The persona speaking.
+ * @param history - The channel's log, oldest first.
+ * @param personas - Every persona.
+ * @param opts - The window, notes, feelings and the rest; see {@link PromptOptions}.
+ * @returns The parts.
+ */
 export function buildPromptParts(
   persona: Persona,
   history: Message[],
@@ -188,6 +235,12 @@ export function buildPromptParts(
   return { header, character, rules, feelings: feelingsBlock, memory, sentinel, user };
 }
 
+/**
+ * Joins the parts into the chat turns: one system turn, then the user turn.
+ *
+ * @param p - The parts.
+ * @returns The chat turns.
+ */
 export function assemblePrompt(p: PromptParts): ChatTurn[] {
   const system = `${p.header}\n\n${p.character}\n\n${p.rules}${p.feelings}${p.memory}${p.sentinel}`;
   return [
@@ -201,6 +254,9 @@ export function assemblePrompt(p: PromptParts): ChatTurn[] {
  * the persona's feelings, and the sentinel instructions. Memory notes are left out
  * on purpose — referring back to what they remember is the point — and so is the
  * roster header, which naturally shares runs of names with ordinary replies.
+ *
+ * @param p - The prompt's parts.
+ * @returns The text, one part per line.
  */
 export function recitationSource(p: PromptParts): string {
   return [p.character, p.rules, p.feelings, p.sentinel].join('\n');

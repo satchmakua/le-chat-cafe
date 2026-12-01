@@ -96,6 +96,7 @@ in the ⚙ playground.
 | `npm run dev` | Run in development (Vite dev server) |
 | `npm test` | Run the tests (Vitest) |
 | `npm run typecheck` | Type-check with `tsc` (no emit) |
+| `npm run lint` | ESLint: every export has TSDoc and a declared return type |
 | `npm run build` | Production build (typecheck + Vite build) |
 | `npm run eval` | Persona-distinctness report (add `:ollama` for real models) |
 | `npm run eval:converse` | Run a scripted conversation against installed models and print it |

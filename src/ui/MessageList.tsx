@@ -1,11 +1,15 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactElement } from 'react';
 import { selfName, useRoom } from '../state/store';
 import { containsToken } from '../core/conductor';
 import { cleanPersonaLine } from '../runtime/personaRuntime';
 import { formatTimestamp } from '../util/format';
 import styles from './MessageList.module.css';
 
-export function MessageList() {
+/**
+ * The channel's log, one timestamped line per message, kept scrolled to the newest; a
+ * persona's nick opens their profile.
+ */
+export function MessageList(): ReactElement {
   const messages = useRoom((s) => s.messages);
   const personas = useRoom((s) => s.personas);
   const forkAt = useRoom((s) => s.forkAt);

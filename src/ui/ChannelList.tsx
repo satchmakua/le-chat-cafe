@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { useRoom } from '../state/store';
 import { HOME, dmId } from '../core/channels';
 import styles from './ChannelList.module.css';
@@ -11,9 +12,11 @@ function Badge({ count }: { count: number | undefined }) {
   );
 }
 
-/** The left pane (DESIGN §12.4): channels you've joined, then your DMs. A shared
- *  room is one channel, so while connected it shows only that. */
-export function ChannelList() {
+/**
+ * The left pane (DESIGN §12.4): channels you've joined, then your DMs. A shared
+ * room is one channel, so while connected it shows only that.
+ */
+export function ChannelList(): ReactElement {
   const channel = useRoom((s) => s.channel);
   const joined = useRoom((s) => s.joined);
   const dms = useRoom((s) => s.dms);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactElement } from 'react';
 import { useRoom } from '../state/store';
 import styles from './OfflineBanner.module.css';
 
@@ -7,7 +7,7 @@ import styles from './OfflineBanner.module.css';
  * reached, or the room is in demo mode on placeholder lines. The store keeps probing
  * and switches over by itself; "try again" just does it now.
  */
-export function OfflineBanner() {
+export function OfflineBanner(): ReactElement | null {
   const kind = useRoom((s) => s.providerKind);
   const ready = useRoom((s) => s.ready);
   // In a shared room only the host runs the personas; a viewer has nothing to fix.

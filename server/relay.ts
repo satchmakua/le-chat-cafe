@@ -29,6 +29,10 @@ interface Room {
 const SNAPSHOT_LIMIT = 200;
 let humanCounter = 0;
 
+/**
+ * A running relay: the port it listens on, and a `close` that disconnects everyone and
+ * stops it.
+ */
 export interface Relay {
   port: number;
   close: () => Promise<void>;
@@ -36,6 +40,13 @@ export interface Relay {
 
 const HEARTBEAT_MS = 30_000;
 
+/**
+ * Starts a relay and resolves once it is listening.
+ *
+ * @param opts - The port to listen on; defaults to `DEFAULT_RELAY_PORT`, and 0 picks a
+ *   free one.
+ * @returns The running relay.
+ */
 export function createRelay(opts: { port?: number } = {}): Promise<Relay> {
   const wss = new WebSocketServer({ port: opts.port ?? DEFAULT_RELAY_PORT });
   const rooms = new Map<string, Room>();

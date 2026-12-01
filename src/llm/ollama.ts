@@ -1,9 +1,20 @@
+// The Ollama adapter for the LLMProvider port (DESIGN §6.5): streamed chat and one-shot
+// generation over Ollama's local HTTP API.
+
 import type { ChatChunk, ChatRequest, GenerateRequest, LLMProvider } from './provider';
 
+/** Where to reach Ollama. */
 export interface OllamaOptions {
   /** Defaults to Ollama's local default. */
   baseUrl?: string;
 }
+
+/**
+ * Abort a stream that produces nothing for this long — a wedged socket (laptop
+ * sleep, half-open TCP) would otherwise hold a Conductor slot forever. Generous
+ * enough to survive a cold model load.
+ */
+const STALL_MS = 120_000;
 
 /**
  * Real local-LLM provider. Talks straight to the Ollama HTTP API from the
@@ -14,18 +25,26 @@ export interface OllamaOptions {
  * line and yield content tokens. Structured output (`generate` with `format`)
  * is one-shot only and must not be combined with streaming (DESIGN §6.4).
  */
-/** Abort a stream that produces nothing for this long — a wedged socket (laptop
- *  sleep, half-open TCP) would otherwise hold a Conductor slot forever. Generous
- *  enough to survive a cold model load. */
-const STALL_MS = 120_000;
-
 export class OllamaProvider implements LLMProvider {
   private readonly baseUrl: string;
 
+  /**
+   * Creates a provider for an Ollama server.
+   *
+   * @param opts - The server's base URL; defaults to `http://localhost:11434`.
+   */
   constructor(opts: OllamaOptions = {}) {
     this.baseUrl = (opts.baseUrl ?? 'http://localhost:11434').replace(/\/$/, '');
   }
 
+  /**
+   * Streams a chat reply from Ollama, token by token; a stream that goes quiet for two
+   * minutes is aborted.
+   *
+   * @param req - The model, the turns and the sampling options.
+   * @yields Each content token as it arrives, then a done frame.
+   * @throws Error if Ollama answers with an error status or no body.
+   */
   async *chat(req: ChatRequest): AsyncIterable<ChatChunk> {
     const controller = new AbortController();
     let watchdog = setTimeout(() => controller.abort(), STALL_MS);
@@ -85,6 +104,14 @@ export class OllamaProvider implements LLMProvider {
     }
   }
 
+  /**
+   * Runs a one-shot, non-streamed generation.
+   *
+   * @param req - The model, the prompt, and an optional JSON schema for structured
+   *   output.
+   * @returns The response text; empty if Ollama sent none.
+   * @throws Error if Ollama answers with an error status.
+   */
   async generate(req: GenerateRequest): Promise<string> {
     const res = await fetch(`${this.baseUrl}/api/generate`, {
       method: 'POST',

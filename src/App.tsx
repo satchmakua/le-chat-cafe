@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { MessageList } from './ui/MessageList';
 import { NickList } from './ui/NickList';
 import { Composer } from './ui/Composer';
@@ -15,7 +15,11 @@ import styles from './App.module.css';
 
 type Theme = 'crt' | 'aim';
 
-export function App() {
+/**
+ * The whole room: the channel pane, the topic bar, the log, the composer and the nick
+ * list, with the playground and the profile card over them.
+ */
+export function App(): ReactElement {
   const init = useRoom((s) => s.init);
   const providerKind = useRoom((s) => s.providerKind);
   const ready = useRoom((s) => s.ready);

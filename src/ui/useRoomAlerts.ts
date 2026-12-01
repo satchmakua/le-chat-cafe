@@ -8,6 +8,8 @@ import { playCue } from './sounds';
  * unread counts in the tab title while it's hidden. Watches the store from outside —
  * the store stays free of audio and DOM — and acts only on *live* lines: a channel
  * switch, a hydrate, or a relay snapshot swaps in history, which is never news.
+ *
+ * @param soundOn - Whether to play sounds.
  */
 export function useRoomAlerts(soundOn: boolean): void {
   // Read through a ref so toggling sound doesn't resubscribe (and reset the counts).
